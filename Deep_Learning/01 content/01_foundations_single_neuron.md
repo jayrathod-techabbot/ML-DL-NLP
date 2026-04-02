@@ -43,7 +43,27 @@ Imagine a committee member who votes YES or NO based on weighted evidence. Loude
 
 ### 📖 Concept Deep-Dive
 
-The perceptron is the simplest neural unit — a single neuron that takes inputs, multiplies them by learned weights, sums them up, and passes the result through an activation function to produce an output.
+The perceptron is the simplest neural unit — a single neuron that takes inputs, multiplies them by learned weights, sums them up, and passes the result through an activation function to produce an output. It is the atomic building block from which all neural networks are constructed.
+
+**Background & Motivation**
+
+The perceptron was introduced by Frank Rosenblatt in 1958, inspired by the biological neuron. Just as a biological neuron receives electrochemical signals from dendrites, integrates them, and fires (or not) through the axon, the perceptron receives numerical inputs, combines them through a weighted sum, and produces a binary output. This biological analogy, while simplified, provided a powerful computational model that launched the field of neural networks.
+
+The core question the perceptron answers is: given a set of evidence (inputs), each with varying degrees of importance (weights), does the combined evidence cross a threshold that warrants a positive decision? This is fundamentally a binary decision-making model — the same framework used in medicine (does the patient have the disease?), finance (should we approve this loan?), and security (is this email spam?).
+
+**Key Ideas**
+
+The perceptron operates in three stages. First, it computes a weighted sum of its inputs — each input value is multiplied by a corresponding weight that represents how important that input is to the decision. Second, it adds a bias term — a learnable offset that shifts the decision threshold. Third, it applies an activation function — historically a step function — to convert the weighted sum into a binary output (0 or 1).
+
+The weights are the critical learnable parameters. A weight close to zero means the corresponding input barely matters. A large positive weight means that input strongly pushes the decision toward 1. A large negative weight means that input strongly pushes toward 0. The perceptron learning algorithm adjusts these weights based on prediction errors: if the perceptron predicts 0 when the answer should be 1, it increases the weights of the active inputs; if it predicts 1 when the answer should be 0, it decreases them.
+
+**Practical Implications**
+
+The perceptron's greatest strength is also its greatest limitation: it can only learn linearly separable patterns — problems where a single straight line (or hyperplane in higher dimensions) can divide the classes. It can learn AND, OR, and NOT gates perfectly, but it fundamentally cannot learn XOR. This limitation, rigorously proven by Minsky and Papert in 1969, caused widespread disillusionment with neural networks and contributed to the first "AI Winter."
+
+The solution — stacking multiple perceptrons into layers (multi-layer networks) — was known theoretically but seemed impractical because no one knew how to train them effectively. That changed with the rediscovery of backpropagation in the 1980s, which made training multi-layer networks feasible and launched the modern era of deep learning.
+
+In practice, the single perceptron is rarely used directly today. However, understanding it is essential because every neuron in every modern neural network — from simple classifiers to GPT-4 — is a generalization of this fundamental unit. The core computation (weighted sum + activation) remains identical; what has changed is the activation functions, the training algorithms, and the architectural arrangements.
 
 ```
      x₁ ──(w₁)──┐
@@ -170,7 +190,25 @@ A dimmer switch (sigmoid) vs. a light switch (step) vs. a valve that blocks nega
 
 ### 📖 Concept Deep-Dive
 
-Without activation functions, a neural network is just a linear regression — no matter how many layers you stack, the output is always a linear function of the input. Activation functions introduce **non-linearity**, which is what allows neural networks to learn complex patterns.
+Without activation functions, a neural network is just a linear regression — no matter how many layers you stack, the output is always a linear function of the input. Activation functions introduce **non-linearity**, which is what allows neural networks to learn complex patterns. They are arguably the single most important design choice in neural network architecture.
+
+**Background & Motivation**
+
+The need for activation functions stems from a fundamental mathematical reality: composing linear transformations always produces another linear transformation. If every neuron simply computed a weighted sum and passed it forward, a network with 100 layers would be mathematically equivalent to a single-layer network. The depth would be entirely wasted — the network could only learn straight-line decision boundaries and linear mappings, no matter how large or deep it became.
+
+The activation function breaks this linearity. By applying a non-linear function after each weighted sum, the network gains the ability to learn curves, boundaries, and relationships of arbitrary complexity. This is the theoretical foundation that makes deep learning possible: non-linear activations stacked in depth can approximate any continuous function (the Universal Approximation Theorem).
+
+Historically, the step function was the original activation — it mimicked the "fire or don't fire" behavior of biological neurons. But it has zero gradient everywhere except at the threshold, making it impossible to train with gradient descent. The sigmoid function was the next major innovation (1980s), providing a smooth, differentiable curve that outputs probabilities. For decades, sigmoid was the default, but researchers eventually discovered that its "saturation" behavior — outputs near 0 or 1 produce near-zero gradients — crippled deep networks through the vanishing gradient problem.
+
+ReLU (Rectified Linear Unit) was the breakthrough that made deep networks practical. Introduced to deep learning by Glorot et al. (2011) and popularized by AlexNet (2012), ReLU is strikingly simple: it outputs the input if positive, zero otherwise. This simplicity hides enormous power — ReLU's gradient is exactly 1 for positive inputs, so gradients flow freely through many layers without vanishing. This single change enabled training networks with dozens or hundreds of layers.
+
+**Key Ideas**
+
+Each activation function makes different tradeoffs. Sigmoid maps any input to (0, 1), which is perfect for binary classification outputs but problematic for hidden layers because of saturation. Tanh maps to (-1, 1), making it zero-centered (which helps optimization), but it still saturates. ReLU doesn't saturate for positive inputs but introduces the "dying ReLU" problem — neurons that always receive negative inputs output zero forever and never recover.
+
+Modern architectures have largely settled on specific activations for specific roles. Hidden layers in most networks use ReLU or its variants (Leaky ReLU, GELU, Swish). Binary classification outputs use sigmoid. Multi-class outputs use softmax (which isn't really an activation function — it's a normalization that converts raw scores into a probability distribution). Transformers prefer GELU because its smooth, non-monotonic shape provides better gradient flow through their many stacked attention layers.
+
+The choice of activation function directly impacts training dynamics: how quickly gradients flow, whether neurons can "die," how outputs are distributed, and ultimately how well the network generalizes. It is one of the first hyperparameters a practitioner must decide.
 
 ```
 Step Function:          Sigmoid:              ReLU:
@@ -307,9 +345,29 @@ Loss is your penalty card in a game. The bigger the mismatch between what you pr
 
 ### 📖 Concept Deep-Dive
 
-A loss function quantifies how wrong the model's predictions are. The choice of loss function defines what the model optimizes for.
+A loss function quantifies how wrong the model's predictions are. The choice of loss function defines what the model optimizes for, and it is the single number that backpropagation uses to compute gradients. Choosing the wrong loss function can make training ineffective even with a perfect architecture.
 
-```
+**Background & Motivation**
+
+The loss function bridges the gap between what humans care about (accuracy, usefulness) and what gradient descent can optimize (a differentiable scalar). Humans think in terms of "is this prediction correct?" — but correctness is a binary, non-differentiable signal. You cannot compute gradients from "right" or "wrong." The loss function translates prediction quality into a continuous, differentiable landscape that gradient descent can navigate.
+
+Different tasks demand fundamentally different loss functions because errors have different meanings. In regression, predicting 3.0 when the answer is 5.0 is "off by 2.0" — and being off by 4.0 is proportionally worse. In classification, predicting "cat" when the answer is "dog" is simply wrong — but *how confidently* wrong matters enormously. A model that says "99% sure it's a cat" when it's a dog deserves a much harsher penalty than one that says "55% cat, 45% dog."
+
+**Key Ideas**
+
+For regression tasks, Mean Squared Error (MSE) is the standard. It computes the average of squared differences between predictions and true values. Squaring serves two purposes: it makes all errors positive (so positive and negative errors don't cancel), and it penalizes large errors disproportionately more than small ones. A prediction off by 4 contributes 16 to the loss, while one off by 1 contributes only 1. This makes MSE sensitive to outliers — a single extreme prediction can dominate the entire loss.
+
+Mean Absolute Error (MAE) treats all errors linearly — being off by 4 is exactly 4 times worse than being off by 1. This makes MAE more robust to outliers but provides weaker gradients for optimization (the gradient is constant regardless of error magnitude). Huber loss sits between MSE and MAE, behaving like MSE for small errors (smooth optimization) and like MAE for large errors (outlier robustness).
+
+For classification, cross-entropy loss is the standard. It measures the divergence between the predicted probability distribution and the true distribution. When the model assigns high probability to the correct class, loss is low. When it assigns high probability to the wrong class, loss explodes — the logarithm amplifies confident mistakes. This asymmetry is exactly what we want: the model should be penalized severely for being confidently wrong.
+
+Cross-entropy has a deep connection to information theory and maximum likelihood estimation. Minimizing cross-entropy is mathematically equivalent to maximizing the likelihood of the training data under the model. This means cross-entropy isn't an arbitrary choice — it's the theoretically principled loss function for probabilistic classification.
+
+**Practical Implications**
+
+The loss function shapes the entire optimization landscape. A smooth, well-behaved loss function (like cross-entropy with softmax) creates a gradient landscape that gradient descent can efficiently navigate. A poorly chosen loss function can create flat regions (vanishing gradients), sharp cliffs (exploding gradients), or misleading signals that cause the optimizer to chase the wrong objective.
+
+In practice, the loss function should match the output activation: sigmoid + binary cross-entropy for binary classification, softmax + categorical cross-entropy for multi-class, linear output + MSE for regression. Mismatching these (e.g., MSE with sigmoid outputs) creates optimization difficulties because the gradient signals become inconsistent.`
 Regression Task — MSE:
   True:      [3.0,  5.0,  2.0]
   Predicted: [2.5,  4.8,  2.3]
@@ -428,9 +486,27 @@ You're blindfolded in a hilly valley. You feel the slope under your feet and tak
 
 ### 📖 Concept Deep-Dive
 
-Gradient descent is the optimization algorithm that powers all of deep learning. It iteratively adjusts weights in the direction that reduces the loss.
+Gradient descent is the optimization algorithm that powers all of deep learning. It iteratively adjusts weights in the direction that reduces the loss. Every neural network ever trained — from a simple classifier to the largest language model — used some variant of gradient descent.
 
-```
+**Background & Motivation**
+
+Training a neural network means finding the set of weights that minimizes the loss function. The loss function defines a high-dimensional landscape where each point corresponds to a particular set of weights, and the height at that point is the loss value. The challenge: this landscape has millions or billions of dimensions, its shape is unknown in advance, and computing the "perfect" direction is infeasible. Gradient descent solves this by using a simple local heuristic: at your current position, figure out which direction is downhill (the gradient), and take a step in that direction.
+
+This is analogous to descending a mountain in dense fog. You cannot see the entire landscape, but you can feel the slope under your feet. By always stepping in the steepest downhill direction, you will eventually reach a valley — though not necessarily the deepest valley (global minimum). In practice, for highly overparameterized neural networks, most local minima are "good enough" — the loss values at local minima in high-dimensional spaces are often nearly as low as the global minimum.
+
+**Key Ideas**
+
+The gradient is a vector that points in the direction of steepest *increase* of the loss function. To minimize the loss, we subtract the gradient (move in the direction of steepest *decrease*). The learning rate controls how far we step — it is perhaps the single most important hyperparameter in deep learning.
+
+A learning rate that is too large causes the optimizer to overshoot the minimum, potentially bouncing wildly between points or diverging entirely (loss goes to infinity). A learning rate that is too small makes training painfully slow, and the optimizer may get stuck in shallow local minima or saddle points that a larger step could have escaped.
+
+There are three main variants of gradient descent. Batch gradient descent computes the exact gradient using the entire dataset — stable but prohibitively slow for large datasets. Stochastic gradient descent (SGD) updates weights after each single sample — fast but so noisy that convergence is unstable. Mini-batch gradient descent, the practical standard, computes gradients on small batches (typically 32–256 samples), providing a good balance: reasonably accurate gradients, enough noise to escape bad minima, and efficient GPU parallelism.
+
+**Practical Implications**
+
+The mini-batch approach is not just a computational compromise — the noise introduced by mini-batches acts as implicit regularization. Research has shown that this noise helps the optimizer find flat minima (regions where the loss is stable under weight perturbation), which generalize better than sharp minima. This is one reason why smaller batch sizes sometimes produce better test performance than larger ones, even though larger batches give more accurate gradient estimates.
+
+In practice, gradient descent is almost never used in its raw form. Instead, it serves as the foundation for more sophisticated optimizers (SGD with momentum, Adam, AdamW) that add momentum, adaptive learning rates, and other improvements. But understanding vanilla gradient descent is essential because all these optimizers are built on the same core principle: compute a gradient, use it to update weights.
          Loss
           │    ●  ← start (random weights)
           │   ↓
@@ -570,8 +646,29 @@ Memorizing vs. understanding. A student who memorizes past exam questions perfec
 
 ### 📖 Concept Deep-Dive
 
-```
-Underfitting:              Good Fit:               Overfitting:
+Overfitting is the central challenge of machine learning — the gap between training performance and real-world performance. A model that memorizes training data perfectly but fails on new data is useless. Regularization is the collection of techniques that prevent this memorization and promote genuine learning.
+
+**Background & Motivation**
+
+The fundamental tension in machine learning is between model complexity and data availability. A model with millions of parameters has the capacity to memorize every training example — including noise, outliers, and coincidental patterns that don't generalize. This is like a student who memorizes exam answers word-for-word but cannot answer slightly rephrased questions. The student's "training accuracy" (practice tests) is perfect, but their "test accuracy" (real exam) is poor.
+
+This problem gets worse as models get larger. Modern neural networks have billions of parameters — far more than the number of training examples. Classical statistics would predict that such models must overfit terribly. Yet they often generalize well. Understanding *why* overparameterized models generalize is one of the major open questions in deep learning theory. What we know empirically is that regularization techniques — both explicit (L1/L2 penalties, dropout) and implicit (batch normalization, SGD noise, data augmentation) — play a crucial role.
+
+**Key Ideas**
+
+L2 regularization (weight decay) adds a penalty proportional to the square of every weight. This pushes all weights toward zero, preventing any single weight from becoming too large. The intuition: large weights make the model sensitive to small input changes, which is a form of overfitting. L2 produces smooth, distributed weight distributions where all features contribute modestly.
+
+L1 regularization adds a penalty proportional to the absolute value of weights. Unlike L2, L1 has a strong tendency to drive weights to exactly zero. This creates sparse models where many features are completely ignored — effectively performing automatic feature selection. If you suspect that many input features are irrelevant, L1 can identify and eliminate them.
+
+Dropout, introduced by Srivastava et al. (2014), takes a radically different approach. During each training step, it randomly "drops" (sets to zero) a fraction of neurons. This prevents neurons from becoming too dependent on specific other neurons (co-adaptation) and forces the network to learn redundant, robust representations. At inference time, all neurons are active, but their weights are scaled down to compensate for the missing dropout. The remarkable insight: training with dropout is approximately equivalent to training and averaging an exponential number of different sub-networks — an ensemble method at a fraction of the cost.
+
+Early stopping monitors validation loss during training and stops when it begins to increase, even though training loss is still decreasing. This is simple but powerful — it directly addresses the overfitting point without requiring any modification to the model or loss function.
+
+Data augmentation creates new training examples by applying transformations (rotation, cropping, color jitter for images; paraphrasing, back-translation for text). This artificially increases dataset diversity and forces the model to learn features that are invariant to these transformations, rather than memorizing specific examples.
+
+**Practical Implications**
+
+In modern deep learning, regularization is not optional — it is essential. Most production models use multiple regularization techniques simultaneously: weight decay + dropout + data augmentation + early stopping. The specific combination depends on the task, dataset size, and model architecture. Over-regularizing can be as harmful as under-regularizing — it leads to underfitting, where the model is too constrained to learn the underlying patterns.
     ●   ●                      ●   ●                    ●   ●
   ●       ●                  ● ╰───╯ ●                ●  ╭╮  ●
 ─────────────────          ─────────────           ──●──╯  ╰──●──
@@ -692,7 +789,27 @@ Studying for an exam. One epoch = reading the whole textbook once. A batch = one
 
 ### 📖 Concept Deep-Dive
 
-```
+The concepts of batch, epoch, and learning rate scheduling are the mechanical details of how training actually proceeds. They determine how data is fed to the model, how many times the model sees the full dataset, and how the learning rate changes over the course of training. Getting these right is often the difference between a model that converges and one that doesn't.
+
+**Background & Motivation**
+
+When gradient descent was first described, it assumed the entire dataset was available for each weight update (batch gradient descent). This works mathematically but fails practically: modern datasets have millions of samples, and computing gradients over all of them for each update is prohibitively slow. The solution is to approximate the true gradient using a small random subset of data (a mini-batch), then update weights many times per epoch instead of once.
+
+This approximation introduces a fundamental tradeoff. Larger batches give more accurate gradient estimates but require more computation and memory per step. Smaller batches are faster per step but noisier. The noise from small batches is not purely a nuisance — it acts as implicit regularization, helping the optimizer escape sharp minima and find flatter regions that generalize better. This is why the choice of batch size affects not just training speed but also model quality.
+
+**Key Ideas**
+
+An epoch is one complete pass through the entire training dataset. An iteration (or step) is one weight update using a single batch. If your dataset has 10,000 samples and your batch size is 100, one epoch consists of 100 iterations. Training for 50 epochs means 5,000 total weight updates.
+
+The learning rate is typically not held constant throughout training. Early in training, when weights are randomly initialized and far from any good solution, a larger learning rate helps the optimizer explore the loss landscape quickly. Later in training, when the optimizer is near a minimum, a large learning rate would cause it to overshoot and oscillate. Learning rate schedules address this by decreasing the learning rate over time.
+
+Step decay is the simplest schedule: multiply the learning rate by a factor (e.g., 0.5 or 0.1) every N epochs. This creates a staircase pattern — the optimizer takes large steps, then smaller steps, then even smaller steps. Cosine decay provides a smoother alternative, following a cosine curve from the initial learning rate down to a minimum. The smooth decrease avoids the abrupt changes of step decay and often produces better final performance.
+
+Warmup is a technique especially important for Transformer models. At the very start of training, the model's weights are random and the gradient estimates are unreliable. A large learning rate at this stage can cause instability or divergence. Warmup starts with a tiny learning rate and linearly increases it over the first few thousand steps, giving the model time to find a reasonable region of the loss landscape before taking large steps. After warmup, the learning rate decays following the chosen schedule.
+
+**Practical Implications**
+
+In modern practice, the combination of warmup + cosine decay has become the default for training large models (Transformers, LLMs). The typical workflow: warmup for 1–5% of total steps, then cosine decay to near-zero over the remaining steps. For smaller models, step decay or cosine decay without warmup often suffices. The learning rate finder technique (Leslie Smith, 2015) provides a practical way to find the optimal learning rate: train for a few hundred steps while exponentially increasing the learning rate, then pick the value where loss decreases fastest.`
 Dataset size: 10,000 samples
 Batch size: 100
 

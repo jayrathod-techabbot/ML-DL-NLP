@@ -43,23 +43,11 @@ Reading a sentence to answer a question. You don't re-read every word equally �
 
 ### 📖 Concept Deep-Dive
 
-```
-Without Attention (Seq2Seq RNN):
-  Input → [Encoder RNN] → single context vector → [Decoder RNN] → Output
-                          ↑
-                          Bottleneck! All info crammed into one vector
+The attention mechanism was born out of a fundamental limitation in sequence-to-sequence models. In a classic encoder-decoder RNN, the encoder processes the entire input sequence and compresses everything it has learned into a single fixed-size context vector. This vector is then passed to the decoder, which uses it to generate the output one token at a time. The problem is obvious: no single vector of fixed dimensionality can faithfully encode all the nuances of a long, complex input sequence. Information about early tokens gets diluted as the encoder processes later ones, and the decoder is forced to reconstruct the output from this bottleneck. For short sentences this works tolerably well, but as sequence length grows — paragraphs, documents, audio signals — the quality degrades sharply because critical details are lost in compression.
 
-With Attention:
-  Input → [Encoder RNN] → ALL hidden states h₁, h₂, ..., hₙ
-                                                    ↓
-  Decoder looks at ALL encoder states and assigns attention weights:
-    α₁=0.05, α₂=0.60, α₃=0.30, α₄=0.05   (sum = 1.0)
-    Context = α₁·h₁ + α₂·h₂ + α₃·h₃ + α₄·h₄  (weighted sum)
+Attention solves this by giving the decoder direct access to all of the encoder's hidden states at every decoding step. Instead of relying on one compressed summary, the decoder computes a set of attention weights over the full sequence of encoder outputs. Each weight represents how relevant a particular input position is to the current output token being generated. The weights are normalized (via softmax) so they sum to 1.0, forming a probability distribution. The context vector is then constructed as a weighted sum of all encoder hidden states — positions with higher attention weights contribute more to the context. This means the decoder can dynamically shift its focus: when generating the French word "chat," it can attend strongly to the English word "cat" while largely ignoring the rest of the sentence.
 
-  "When translating 'Paris', pay most attention to the encoder's 'Paris' token"
-```
-
-**Key insight:** Attention removes the information bottleneck. The decoder can look at any part of the input, dynamically, for each output word.
+The practical implications of this are profound. Attention removes the information bottleneck entirely — the decoder has direct, per-step access to any input position. This dramatically improves translation quality on long sentences, enables better handling of long-range dependencies, and makes the model more robust to reordering between source and target languages. Beyond the original encoder-decoder translation setting, attention has become a foundational building block. Self-attention — where tokens in a single sequence attend to each other — is the core of the Transformer architecture. The computational mechanism itself is elegantly simple: dot products between vectors followed by a softmax normalization. This means attention can be implemented as highly efficient matrix multiplications, enabling massive parallelization on modern GPUs — a practical advantage that ultimately made training billion-parameter language models feasible.
 
 ### 🖼️ Diagram
 
@@ -159,15 +147,11 @@ Every word in a sentence interviews every other word: "How relevant are you to u
 
 ### 📖 Concept Deep-Dive
 
-```
-Each token x gets three vectors (learned projections):
-  Q = x · Wq    (Query:  "What am I looking for?")
-  K = x · Wk    (Key:    "What do I contain?")
-  V = x · Wv    (Value:  "What do I actually offer?")
+In traditional attention (like Bahdanau), the decoder state is compared against each encoder hidden state using a learned alignment function. Self-attention generalizes this idea: instead of two separate sequences, a single sequence attends to itself. Every token in the sequence computes how relevant every other token — including itself — is to its own representation. This is the mechanism at the heart of the Transformer, and understanding the Query / Key / Value framework is essential to understanding why Transformers work as well as they do.
 
-Attention score between token i and token j:
-  score(i,j) = Qᵢ · Kⱼ  /  √dₖ     (dot product, scaled)
-```
+The key idea is that each token generates three separate vectors through learned linear projections of its embedding. The Query vector represents what information this token is looking for — think of it as a search query. The Key vector represents what information this token offers — like a label or index in a database. The Value vector contains the actual content or meaning that gets passed along. The attention score between any two tokens is computed as the dot product of one token's Query with the other token's Key, scaled by the square root of the key dimension (d_k). This scaling factor is critical: without it, large dot products push the softmax function into saturation, producing near-one-hot distributions with vanishingly small gradients that stall training. The scores are then normalized via softmax to produce attention weights, and each token's output is a weighted sum of all Value vectors.
+
+Self-attention differs from cross-attention in an important structural way. In self-attention, the Queries, Keys, and Values all come from the same sequence — each token attends to every other token within that sequence. In cross-attention, the Queries come from one sequence (e.g., the decoder) while the Keys and Values come from another (e.g., the encoder). Cross-attention is the bridge between modalities or between an encoder and decoder. The practical consequence of self-attention's O(n²) complexity — every token attending to every other token — is that doubling the sequence length quadruples the computation. This is the primary bottleneck for processing very long sequences and has motivated an entire subfield of research into efficient attention variants (sparse attention, linear attention, FlashAttention). A subtler consequence is that self-attention is permutation invariant: without positional encoding, shuffling the input tokens produces identical attention patterns (just shuffled). The mechanism has no inherent sense of order, which is why positional encoding is essential. The Q/K/V decomposition gives the model tremendous flexibility — each token can learn what to search for, what to advertise, and what to actually share, enabling rich and nuanced inter-token communication.
 
 ### 🖼️ Diagram
 
@@ -272,21 +256,11 @@ A panel of judges at a talent show. Each judge focuses on a different aspect —
 
 ### 📖 Concept Deep-Dive
 
-```
-Single head: one Q, K, V projection → one attention pattern
+Single-head attention computes one set of attention weights per layer — one pattern of "who attends to whom." This is powerful, but it forces the model to average all types of relationships into a single pattern. Consider the sentence "The cat that was on the mat sat down." A single attention head might compromise between syntactic dependencies (sat → cat), positional locality (sat → was), and semantic similarity. Multi-head attention addresses this by running multiple attention computations in parallel, each with its own learned projection matrices. The intuition is that different heads can specialize in capturing different types of relationships simultaneously, rather than forcing one head to do everything.
 
-Multi-head (h=8):
-  head₁ = Attention(Q·W¹q, K·W¹k, V·W¹v)   → focuses on syntax
-  head₂ = Attention(Q·W²q, K·W²k, V·W²v)   → focuses on coreference
-  head₃ = Attention(Q·W³q, K·W³k, V·W³v)   → focuses on semantics
-  ...
-  head₈ = Attention(Q·W⁸q, K·W⁸k, V·W⁸v)
+Each of the h heads has its own Query, Key, and Value projection matrices: head_i computes Attention(X·W_i^q, X·W_i^k, X·W_i^v). The outputs of all heads are concatenated along the feature dimension and then projected through a learned output matrix W_o back to the model dimension d_model. A crucial implementation detail is that this does not multiply the computational cost by h. Instead of h separate small projections, modern implementations perform one large Q, K, V projection (d_model → d_model) and then reshape the result into h heads of dimension d_k = d_model / h. The total computation is approximately the same as single-head attention with the same d_model — the benefit is purely representational, not computational. Each head operates in a lower-dimensional subspace, but collectively they capture a richer set of relationships than a single full-dimensional head could.
 
-  MultiHead = Concat(head₁,...,head₈) · Wₒ
-
-Each head learns a different "type of relationship" between tokens
-Output is all heads concatenated then projected
-```
+Research into attention head behavior reveals genuine specialization. Some heads learn to attend to adjacent tokens (positional heads), others focus on syntactic dependencies like subject-verb or determiner-noun agreement, and others track rare or semantically significant tokens. The output projection W_o is essential: it allows the representations from different heads to interact and mix after concatenation. Without it, each head's output would remain isolated. W_o creates a learnable linear combination across all heads, enabling one head's syntactic detection to influence another's semantic processing. This is also why stacking many multi-head attention layers works so well in practice — the representational diversity and redundancy across heads provides stable gradients and rich feature learning, which is why models like BERT-base use 12 Transformer layers with 12 heads each, and GPT-3 uses 96 layers with 96 heads.
 
 ### 🖼️ Diagram
 
@@ -391,28 +365,11 @@ Giving everyone a numbered wristband before a concert. Without it, the attention
 
 ### 📖 Concept Deep-Dive
 
-```
-Problem: Self-attention is order-agnostic
-  "dog bites man" and "man bites dog" → same attention scores without position info
+The need for positional encoding arises directly from a structural property of self-attention: it operates on sets, not sequences. When computing attention, each token's Query is dot-producted against every other token's Key — but this computation depends only on the content of the tokens, not their positions. If you shuffle the input tokens, the attention scores remain identical (just reordered). For natural language, this is a fatal flaw: "dog bites man" and "man bites dog" would produce the same internal representations. Since self-attention cannot inherently distinguish order, we must explicitly inject positional information into the model.
 
-Solution: Add a positional signal to each token embedding
+The original Transformer paper proposed sinusoidal positional encoding: each position is assigned a unique vector where dimensions alternate between sine and cosine functions at different frequencies. The even dimensions use sine and the odd dimensions use cosine, with the frequency decreasing geometrically across dimensions (controlled by the base frequency 10000). Higher dimensions oscillate rapidly, encoding fine-grained position differences (distinguishing position 5 from position 6), while lower dimensions oscillate slowly, encoding broader sequential structure (distinguishing the beginning from the end of a sequence). Each position receives a unique "fingerprint" — a distinct pattern of sine and cosine values. The choice of sinusoidal functions is not arbitrary: the dot product between two position encodings depends only on the relative distance between them, not on their absolute positions. This means the model can learn to extract relative position information from these encodings. An additional practical advantage is that sinusoidal encodings are deterministic and continuous — they can generalize to sequence lengths longer than those seen during training, unlike learned embeddings which have no defined values beyond their training length.
 
-Sinusoidal Encoding (original Transformer):
-  PE(pos, 2i)   = sin(pos / 10000^(2i/d))
-  PE(pos, 2i+1) = cos(pos / 10000^(2i/d))
-
-  pos 1: [0.00,  1.00,  0.01,  1.00, ...]
-  pos 2: [0.91,  0.42,  0.02,  1.00, ...]
-  pos 3: [0.14, -0.99,  0.03,  1.00, ...]
-
-  Each position gets a unique fingerprint of sine waves
-  Model can compute relative distances from these fingerprints
-
-Modern alternatives:
-  Learned positional embeddings (BERT)
-  Rotary Position Embedding / RoPE (LLaMA, GPT-NeoX)
-  ALiBi (for length extrapolation)
-```
+The encoding is added directly to the token embedding before being fed into the first Transformer layer, so the model receives a composite signal that blends semantic meaning with positional information. Modern architectures have introduced several alternatives to the original sinusoidal approach. Learned positional embeddings (used in BERT) treat each position as a trainable lookup table — simple and effective, but limited to a maximum sequence length. Rotary Position Embeddings (RoPE), used in LLaMA and most modern open-source LLMs, encode position by rotating Q and K vectors in 2D subspaces; since the rotation depends on position, the attention dot product naturally encodes relative distance, and the method extrapolates gracefully to longer sequences. ALiBi takes a different approach entirely, adding a simple linear bias proportional to the distance between tokens directly to the attention scores — no extra parameters, no added computation, and strong length extrapolation. Each method represents a different trade-off between simplicity, expressiveness, and the ability to handle sequences longer than those seen during training.
 
 ### 🖼️ Diagram
 
@@ -504,32 +461,11 @@ Encoder = a careful reader who summarizes a document. Decoder = a writer who com
 
 ### 📖 Concept Deep-Dive
 
-```
-Full Transformer (Encoder-Decoder for Translation):
+The Transformer architecture, introduced in the landmark 2017 paper "Attention Is All You Need," replaced recurrence and convolution entirely with self-attention. The motivation was clear: RNNs process sequences step by step, making them slow to train and prone to forgetting long-range dependencies. Convolutions have limited receptive fields and require many layers to capture distant relationships. Self-attention, by contrast, computes pairwise interactions between all positions in a single operation — it is fully parallelizable and has a direct path between any two positions regardless of distance. The Transformer took these properties and built a complete sequence-to-sequence architecture around them.
 
-ENCODER (N layers):                  DECODER (N layers):
-┌────────────────────────┐           ┌────────────────────────────┐
-│  Input Embeddings      │           │  Output Embeddings (shifted)│
-│         +              │           │         +                   │
-│  Positional Encoding   │           │  Positional Encoding        │
-│         ↓              │           │         ↓                   │
-│  ┌─────────────────┐   │           │  ┌───────────────────────┐  │
-│  │ Multi-Head      │   │           │  │ Masked Multi-Head     │  │
-│  │ Self-Attention  │   │           │  │ Self-Attention        │  │
-│  └────────┬────────┘   │           │  └──────────┬────────────┘  │
-│  ┌────────▼────────┐   │           │  ┌──────────▼────────────┐  │
-│  │ Add & LayerNorm │   │           │  │ Add & LayerNorm       │  │
-│  └────────┬────────┘   │           │  └──────────┬────────────┘  │
-│  ┌────────▼────────┐   │           │  ┌──────────▼────────────┐  │
-│  │ Feed Forward    │   │←─encoder─►│  │ Cross-Attention       │  │
-│  └────────┬────────┘   │  output   │  │ (attends to encoder)  │  │
-│  ┌────────▼────────┐   │           │  └──────────┬────────────┘  │
-│  │ Add & LayerNorm │   │           │             ↓               │
-│  └────────┬────────┘   │           │  Feed Forward + LayerNorm   │
-│     ×N layers          │           └──────────────┬─────────────┘
-└────────────────────────┘                  ×N layers ↓
-                                Linear + Softmax → Output token
-```
+The architecture consists of an encoder and a decoder, each composed of N identical layers stacked on top of each other. The encoder processes the input through repeated application of two sub-layers: multi-head self-attention (where every token attends to every other token in the input) and a position-wise feed-forward network (a two-layer MLP applied independently to each token position). Around each sub-layer, a residual connection feeds the input directly to the output, followed by layer normalization — this is critical for training deep networks, as it prevents vanishing gradients and stabilizes the distribution of activations across layers. The decoder mirrors this structure but adds a third sub-layer: cross-attention, where the decoder's Queries attend to the encoder's Keys and Values, allowing the output generation to be guided by the input representation. The decoder's self-attention is additionally masked (using a causal mask) so that each position can only attend to earlier positions — this enforces the autoregressive property needed for left-to-right generation. The final output passes through a linear layer and softmax to produce a probability distribution over the vocabulary.
+
+This encoder-decoder design is versatile, but three architectural variants have emerged from it. Encoder-only models (like BERT) use just the encoder stack and excel at understanding tasks — classification, named entity recognition, and extractive question answering — where the model needs bidirectional context. Decoder-only models (like GPT) use just the decoder stack with causal masking and dominate generation tasks — text completion, dialogue, and creative writing — where tokens must be produced one at a time. Encoder-decoder models (like T5 and BART) use both stacks and are ideal for sequence-to-sequence tasks like translation and summarization, where there is a clear input-output structure. The feed-forward network in each layer typically expands the hidden dimension to 4x the model size (e.g., 512 → 2048) with a ReLU activation, then projects back down — this gives the model significant per-position non-linear capacity. The O(n²) complexity of self-attention remains the primary bottleneck: doubling the sequence length quadruples the computation. This has driven innovations like FlashAttention (memory-efficient exact attention), sparse attention patterns (Longformer), linear attention approximations (Performer), and sliding window approaches (Mistral) that trade off between computational cost and the ability to model long-range dependencies.
 
 ### 🖼️ Diagram
 
@@ -647,29 +583,11 @@ BERT is a fill-in-the-blank reader ("The cat ___ on the mat"). GPT is a next-wor
 
 ### 📖 Concept Deep-Dive
 
-```
-BERT (Bidirectional Encoder Representations from Transformers):
-  Architecture:  Encoder-only
-  Pre-training:  Masked Language Model (MLM) + Next Sentence Prediction
-  Input:  "The [MASK] sat on the mat"
-  Task:   Predict [MASK] = "cat"
-  Context:  FULL bidirectional — sees left AND right of every token
-  Use:      Classification, NER, QA, Embeddings
+BERT and GPT represent two fundamentally different philosophies for extracting knowledge from text, and understanding their distinction is essential for choosing the right tool for any NLP task. Before these models, NLP relied heavily on task-specific architectures — a different model for sentiment analysis, another for named entity recognition, another for question answering. The breakthrough of BERT and GPT was demonstrating that a single pre-trained Transformer, trained on massive amounts of unlabeled text, could be adapted to virtually any downstream task through fine-tuning or prompting. The key difference between them lies in their architecture (encoder vs. decoder) and their pre-training objective, which in turn determines what kinds of tasks they naturally excel at.
 
-GPT (Generative Pre-trained Transformer):
-  Architecture:  Decoder-only
-  Pre-training:  Causal Language Model (next-token prediction)
-  Input:  "The cat sat"
-  Task:   Predict next token = "on"
-  Context:  Left-to-right only (can't peek ahead)
-  Use:      Text generation, chat, completion
-  GPT-1 → GPT-2 → GPT-3 (175B params) → GPT-4 (multimodal)
+BERT uses an encoder-only architecture and is trained with the Masked Language Model (MLM) objective: randomly mask approximately 15% of input tokens and train the model to predict the original tokens from the surrounding bidirectional context. When BERT sees "The [MASK] sat on the mat," it uses both the left context ("The") and the right context ("on the mat") to infer that the masked word is "cat." This bidirectional access is BERT's defining strength — it builds a rich, contextualized representation of every token by considering the full surrounding context. This makes BERT exceptionally powerful for understanding tasks: text classification, named entity recognition, extractive question answering, semantic similarity, and feature extraction. BERT also introduced the [CLS] token — a special token prepended to every input whose final hidden state serves as an aggregate representation of the entire sequence, directly usable for classification. GPT, by contrast, uses a decoder-only architecture trained with a causal language modeling objective: predict the next token given all preceding tokens. Because of causal masking, each token can only attend to tokens to its left — it cannot "see the future." This autoregressive design makes GPT a natural text generator: given a prompt, it produces coherent continuations one token at a time. The progression from GPT-1 (117M parameters) through GPT-2 (1.5B), GPT-3 (175B), and beyond revealed a remarkable phenomenon: emergent capabilities. At around 100 billion parameters, models begin exhibiting abilities that were never explicitly trained — in-context learning (performing new tasks from a few examples in the prompt), chain-of-thought reasoning (working through problems step by step), and sophisticated instruction following.
 
-T5 (Text-to-Text Transfer Transformer):
-  Everything as text-to-text:
-  "summarize: [article]" → "[summary]"
-  "translate English to French: Hello" → "Bonjour"
-```
+T5 (Text-to-Text Transfer Transformer) takes a different approach by unifying all NLP tasks under a single text-to-text framework. Every task — translation, summarization, classification, question answering — is framed as mapping an input text to an output text, with task-specific prefixes like "translate English to French:" or "summarize:" prepended to the input. T5 uses a full encoder-decoder architecture, giving it both bidirectional understanding (from the encoder) and autoregressive generation (from the decoder). The pre-training plus fine-tuning paradigm that these models established has been transformative: pre-train on vast unlabeled corpora to learn general language patterns, facts, and reasoning abilities, then fine-tune on a small labeled dataset for a specific task. This dramatically reduces the labeled data requirements for each new task and has made large language models practical across countless real-world applications.
 
 ### 🖼️ Diagram
 

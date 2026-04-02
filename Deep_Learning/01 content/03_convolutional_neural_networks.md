@@ -42,7 +42,13 @@ Instead of reading every pixel independently (like ANN), a CNN uses a sliding ma
 
 ### 📖 Concept Deep-Dive
 
-Fully connected networks on images waste parameters because they don't exploit spatial structure. A CNN uses small filters that slide across the image, detecting patterns regardless of position.
+When we feed an image into a fully connected neural network, every single pixel connects to every neuron in the next layer. A modest 28×28 grayscale image has 784 pixels, and a hidden layer with 512 neurons means over 400,000 weights — for just one layer. Worse, this approach treats every pixel as independent, ignoring the fact that neighboring pixels are spatially related. A pixel at position (0,0) and a pixel at position (14,14) are weighted identically, even though one might be part of an edge and the other might be background. This is fundamentally wasteful: the network has no built-in understanding of spatial structure, so it must learn from scratch that nearby pixels are correlated.
+
+The convolutional approach solves this by exploiting two properties of visual data. First, nearby pixels are more strongly correlated than distant ones — an edge is a local phenomenon, and a texture is a local repetition. A CNN therefore restricts each neuron to look at only a small patch of the input (local connectivity), rather than the entire image. Second, the same pattern can appear anywhere in the image. A vertical edge in the top-left corner is the same as a vertical edge in the bottom-right. Rather than learning separate detectors for every position, a CNN applies the same filter (the same set of weights) at every spatial location. This is called weight sharing, and it dramatically reduces the number of learnable parameters while simultaneously encoding the prior that useful patterns are spatially consistent.
+
+These two ideas — local connectivity and weight sharing — produce a third powerful property called translation equivariance. If a filter detects a certain pattern at one location, it will detect that same pattern at any other location. The feature map that results from sliding a filter across the image is essentially a map of "where does this pattern occur?" If the input image shifts, the feature map shifts by the same amount, preserving the spatial relationship. This is different from translation invariance (where the output doesn't change at all when the input shifts); equivariance preserves the position information while invariance discards it. Convolution gives equivariance; pooling later in the network provides approximate invariance.
+
+Beyond parameter efficiency, convolution enables a powerful hierarchical feature learning process. Early layers detect simple primitives — horizontal edges, vertical edges, color gradients. Middle layers combine these into more complex patterns — corners, textures, curves. Deeper layers assemble these into semantically meaningful parts — eyes, wheels, text characters. This bottom-up composition mirrors how biological visual systems work and means the network automatically discovers what features are relevant, rather than requiring hand-engineered feature extractors. A single 3×3 filter on an RGB image has only 10 parameters (9 weights + 1 bias), yet when applied across the entire image, it produces a rich feature map that encodes meaningful spatial information.
 
 ```
 ANN on 28×28 image:
@@ -158,6 +164,12 @@ The filter is a stencil. Stride is how far you slide it each step. Padding is ad
 
 ### 📖 Concept Deep-Dive
 
+A convolutional filter (also called a kernel) is a small matrix of learnable weights that defines what pattern the detector looks for. During training, the network adjusts these weights so that each filter specializes in detecting a particular kind of feature — a horizontal edge, a specific color gradient, a corner, or a texture. The filter slides across the input image, computing a dot product at each position. Where the input region matches the filter's pattern, the dot product is large (strong activation); where it doesn't match, the result is small or negative. The collection of outputs at all positions forms a feature map (also called an activation map), which spatially encodes where the learned pattern appears in the image.
+
+The stride controls how far the filter moves after each computation. A stride of 1 means the filter shifts by one pixel at a time, producing a dense feature map where adjacent outputs share most of their input. A stride of 2 skips every other position, producing an output that is roughly half the spatial size in each dimension. Larger strides aggressively downsample, which reduces computational cost but sacrifices spatial resolution. Choosing stride is a trade-off: stride 1 preserves maximum information (useful in early layers where fine details matter), while stride 2 or greater reduces spatial dimensions quickly (useful for building deeper networks efficiently or replacing explicit pooling operations).
+
+Without padding, each convolution shrinks the output by (filter_size - 1) pixels. A 3×3 filter on a 28×28 input produces a 26×26 output; after several layers, the spatial dimensions collapse entirely. More critically, pixels at the edges of the image are underrepresented — they participate in fewer filter positions than center pixels, meaning the network sees less information at the borders. Padding addresses both issues by surrounding the input with additional pixels (typically zeros). "Same" padding adds exactly enough zeros so that the output has the same spatial dimensions as the input (for stride 1). "Valid" padding adds nothing and lets the output shrink naturally. The general formula for output size is: (Input - Filter + 2×Padding) / Stride + 1.
+
 ```
 Input: 5×5    Filter: 3×3    Stride: 1    Padding: 0
 
@@ -166,6 +178,8 @@ Output size = (Input - Filter + 2×Padding) / Stride + 1
 
 With Padding=1 → Output = 5×5 (same size as input)
 ```
+
+Beyond the basic mechanics, the choice of filter size carries important architectural implications. Modern CNNs overwhelmingly favor 3×3 filters over larger ones like 5×5 or 7×7. The reason is that two stacked 3×3 convolutions have the same receptive field as one 5×5 convolution (both see a 5×5 region of the original input), but with fewer parameters (18 vs. 25 weights per channel pair) and an additional non-linear activation between them, which increases the network's representational power. This principle, popularized by VGGNet, showed that deeper networks with small filters outperform shallower networks with large filters. The 1×1 convolution is another important tool: it operates across channels without touching spatial neighbors, effectively performing a learned weighted combination of feature maps. This is used for dimensionality reduction (compressing 256 channels down to 64 before an expensive 3×3 conv), adding non-linearity, and building multi-scale architectures like Inception modules.
 
 ### 🖼️ Diagram
 
@@ -250,7 +264,13 @@ After examining details, you zoom out to summarize. Max pooling keeps the strong
 
 ### 📖 Concept Deep-Dive
 
-Pooling reduces spatial dimensions while preserving the most important information. It provides a form of translation invariance.
+After a convolutional layer produces a feature map, the next step is typically to reduce its spatial dimensions. This serves several purposes: it decreases the amount of computation in subsequent layers, it reduces the number of parameters in downstream fully connected layers, and it gradually builds up a more abstract, position-invariant representation of the input. Pooling is the traditional mechanism for this spatial reduction. Unlike convolution, pooling has no learnable parameters — it applies a fixed aggregation function (maximum or average) over each local window of the feature map.
+
+Max pooling, the most widely used variant, selects the maximum value within each non-overlapping window (typically 2×2 with stride 2). The intuition is that the maximum activation in a region indicates whether the feature being detected is present somewhere in that region, while the exact sub-position is less important. If a vertical edge detector fires strongly at one location within the window, max pooling preserves that signal and discards the rest. This creates a form of translation invariance: if the input shifts by one or two pixels, the maximum value in each window may remain the same, making the representation robust to small spatial perturbations. Max pooling is also computationally trivial — it requires no multiplications, just comparisons — and it naturally produces sparse representations since only the strongest activations survive.
+
+Average pooling computes the mean of values in each window, providing a smoother summary that considers all activations rather than just the strongest one. While max pooling emphasizes the most prominent feature, average pooling captures the overall energy or intensity of a region. Global Average Pooling (GAP) takes this to the extreme: it computes the average of the entire feature map, collapsing each channel to a single scalar value. A feature map of size 7×7 with 512 channels becomes a vector of 512 values. GAP was introduced as a replacement for the flatten-and-fully-connected pattern at the end of classification networks. It dramatically reduces the number of parameters (no large FC layers needed) and acts as a structural regularizer, since each feature map is directly encouraged to represent a meaningful class-specific score. Modern architectures like ResNet and DenseNet use GAP as their final spatial operation before the classification layer.
+
+A feature map is the output of applying a filter across the input. Each filter in a convolutional layer produces one feature map, so a layer with 64 filters produces 64 feature maps stacked along the channel dimension. These feature maps collectively represent the network's understanding of the input at that level of abstraction: early layers produce feature maps that highlight edges and textures, while deeper layers produce feature maps that respond to high-level semantic concepts like object parts or entire objects. The spatial dimensions of feature maps shrink as you go deeper in the network (due to pooling or strided convolution), while the number of feature maps (channels) typically grows, reflecting the increasing richness and complexity of the learned representations.
 
 ```
 Feature Map (after convolution):     Max Pooling (2×2, stride=2):
@@ -367,8 +387,17 @@ The evolution of aircraft — from the Wright Brothers' plane (LeNet) to a fight
 
 ### 📖 Concept Deep-Dive
 
+The history of CNNs is a story of progressively solving architectural bottlenecks. Each major architecture was designed to address a specific limitation of its predecessor, and understanding this evolution explains why modern CNNs are designed the way they are. The progression is not arbitrary — each innovation was a direct response to a concrete training or performance problem observed in practice.
+
+LeNet-5 (1998), designed by Yann LeCun for handwritten digit recognition, established the fundamental CNN blueprint: alternating convolution and pooling layers followed by fully connected layers. It proved that learning hierarchical spatial features end-to-end could outperform hand-crafted feature engineering. However, LeNet was small (60K parameters, 5 layers) and trained on tiny 32×32 grayscale images. For over a decade, CNNs were largely abandoned in favor of SVMs and other methods, partly because training deeper networks was impractical with the hardware and optimization techniques available at the time.
+
+AlexNet (2012) changed everything. It won the ImageNet competition by a massive margin, proving that deep CNNs could handle large-scale, real-world image classification. Several key innovations made this possible: ReLU activations replaced sigmoid/tanh, eliminating the vanishing gradient problem that plagued earlier deep networks; dropout regularization prevented overfitting on the large dataset; and data augmentation (random crops, flips, color jittering) artificially expanded the training set. AlexNet also pioneered GPU-accelerated training, demonstrating that computational scale was as important as architectural innovation. With 60 million parameters across 8 layers, it showed that deeper networks with enough data and compute could learn remarkably powerful representations.
+
+VGGNet (2014) pursued a simple but powerful insight: depth matters, and the simplest way to go deeper is to use uniformly small filters. By stacking many 3×3 convolutions (VGG-16 has 16 weight layers), the network achieves a large effective receptive field while maintaining a simple, regular architecture that is easy to implement and reason about. However, VGG was extremely parameter-heavy (138M parameters) and computationally expensive. GoogLeNet/Inception (2014) took the opposite approach: instead of choosing one filter size, it used multiple filter sizes in parallel within each "Inception module" and concatenated the results. This captured features at multiple scales simultaneously while keeping parameters low through aggressive use of 1×1 bottleneck convolutions.
+
+ResNet (2015) solved the deepest problem: as networks get very deep (50, 100, 150+ layers), training accuracy actually degrades — not because of overfitting, but because gradients vanish and the network cannot learn identity mappings effectively. The skip connection (y = F(x) + x) reformulated the learning objective: instead of learning the full transformation H(x), the network only needs to learn the residual F(x) = H(x) - x. If the optimal transformation is close to the identity, learning a small residual is far easier than learning the full mapping. This allowed training of networks with hundreds of layers and established the backbone architecture that, with modifications, is still dominant today. DenseNet (2017) pushed connectivity further by connecting every layer to all subsequent layers, maximizing feature reuse and gradient flow at the cost of higher memory consumption.
+
 ```
-Timeline of CNN Evolution:
 
 1998  LeNet-5      ─── First practical CNN (handwritten digits)
                         [Conv→Pool→Conv→Pool→FC→FC→Output]
@@ -494,6 +523,10 @@ Hiring a doctor trained in general medicine and then specializing them in cardio
 
 ### 📖 Concept Deep-Dive
 
+Training a deep CNN from scratch requires two things that are often unavailable: a very large labeled dataset and substantial computational resources. ImageNet, with over 14 million labeled images, took days to weeks to train on powerful GPU clusters. For most practical applications — classifying medical images, detecting defects in manufacturing, or organizing personal photo collections — you simply don't have enough data or compute to train a 50-layer network from scratch. Transfer learning solves this by reusing the feature extraction capabilities of a model that was already trained on a large, diverse dataset.
+
+The core insight behind transfer learning is that the early and middle layers of a CNN learn universally useful features. The first few layers detect edges, gradients, and color transitions — concepts that are relevant to virtually any visual task. Middle layers learn textures, corners, and simple shapes that generalize broadly across domains. Only the final layers learn task-specific representations (e.g., "this combination of features means 'golden retriever'"). By starting with a model pretrained on ImageNet, you inherit all of this learned feature extraction capability for free. The pretrained convolutional backbone acts as a powerful, general-purpose feature extractor, and you only need to train a small classification head on top for your specific task.
+
 ```
 Pretrained Model (ImageNet — 1M images, 1000 classes):
   [Conv layers — general features: edges, textures, objects]
@@ -515,6 +548,8 @@ Data Size vs. Strategy:
   Small data, similar domain → Feature Extraction
   Large data, different domain → Full Fine-Tuning
 ```
+
+There are three primary strategies for transfer learning, and choosing the right one depends on the size and similarity of your dataset relative to the pretraining data. Feature extraction freezes all pretrained convolutional layers and trains only the new classification head. This is the safest approach when you have very little data (hundreds of images) or when your domain is visually similar to ImageNet (natural photographs). The pretrained features are used as-is, and the model simply learns a new mapping from those features to your classes. Fine-tuning goes further: after training the head, you unfreeze the last few convolutional layers and continue training with a very small learning rate. This adapts the higher-level features to your specific domain without destroying the general lower-level features. Full fine-tuning unfreezes the entire network, but requires a very low learning rate and enough data to avoid catastrophic forgetting — the phenomenon where aggressive fine-tuning overwrites the pretrained weights and destroys the model's generalization ability. In practice, most practitioners start with feature extraction and progressively unfreeze layers only if validation performance plateaus.
 
 ### 🖼️ Diagram
 

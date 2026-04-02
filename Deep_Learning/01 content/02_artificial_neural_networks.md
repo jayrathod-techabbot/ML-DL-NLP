@@ -43,9 +43,25 @@ An assembly line. Raw material (input) passes through multiple workstations (lay
 
 ### 📖 Concept Deep-Dive
 
-An Artificial Neural Network (ANN), also called a Multi-Layer Perceptron (MLP), consists of layers of neurons stacked together. Each layer transforms the input through learned weights and non-linear activations.
+An Artificial Neural Network (ANN), also called a Multi-Layer Perceptron (MLP), consists of layers of neurons stacked together. Each layer transforms the input through learned weights and non-linear activations. The architecture is deceptively simple — a chain of matrix multiplications and non-linear functions — yet it is capable of learning extraordinarily complex patterns.
 
-```
+**Background & Motivation**
+
+The single perceptron's inability to solve XOR demonstrated that one neuron is insufficient for non-linearly separable problems. The solution, proposed as early as the 1960s but not practically realized until the 1980s, was to stack multiple layers of neurons. The idea: each layer learns a different level of abstraction. The first layer might learn simple features (like edges in an image), the second layer combines those into more complex features (like textures), and the third layer combines those into high-level concepts (like objects). This hierarchical feature learning is what gives deep networks their power.
+
+The term "deep" in deep learning refers specifically to the depth — the number of hidden layers. A network with 1–2 hidden layers is shallow; a network with 50–100 layers is deep. The revolution that began around 2012 was the discovery that deeper networks, when trained properly, dramatically outperform shallow ones on complex tasks like image recognition, speech processing, and language understanding.
+
+**Key Ideas**
+
+A fully connected (dense) layer connects every neuron in one layer to every neuron in the next. This is the most general connection pattern — it makes no assumptions about the structure of the input. While this generality is powerful, it also means dense layers have many parameters and cannot efficiently process structured data like images or sequences. Specialized architectures (CNNs for images, RNNs for sequences, Transformers for text) introduce structural assumptions that dramatically reduce parameter count while improving performance on those specific data types.
+
+The depth of a network determines the complexity of functions it can represent. The Universal Approximation Theorem guarantees that a single hidden layer can approximate any continuous function, but the number of neurons required may be exponentially large. Depth provides an exponentially more efficient representation — functions that require exponentially many neurons in a single layer can be represented with polynomial neurons across multiple layers. This is why deep networks are preferred.
+
+Capacity refers to the total expressive power of a model — roughly proportional to the number of parameters. A high-capacity model can fit complex patterns but also complex noise (overfitting). A low-capacity model may be unable to capture the underlying patterns (underfitting). The art of deep learning is finding the right capacity for the task, then using regularization to prevent that capacity from being wasted on noise.
+
+**Practical Implications**
+
+In practice, designing a neural network architecture involves choosing the number of layers, the number of neurons per layer, the activation functions, and the connections between layers. For simple tabular data, 2–3 hidden layers with 64–512 neurons each often suffice. For complex tasks, practitioners use proven architectures (ResNet, Transformer) rather than designing from scratch. The parameter count matters: too few and the model underfits, too many and it overfits (unless regularized). Modern large language models have billions of parameters but are trained on massive datasets where that capacity is necessary.`
 Input Layer    Hidden Layer 1    Hidden Layer 2    Output Layer
    (3)              (4)               (4)              (2)
 
@@ -166,9 +182,27 @@ A telephone chain. The message (input) is passed along, each person (neuron) tra
 
 ### 📖 Concept Deep-Dive
 
-Forward propagation is the process of computing the output of a neural network given an input. Data flows from input to output, layer by layer.
+Forward propagation is the process of computing the output of a neural network given an input. Data flows from input to output, layer by layer, with each layer applying a linear transformation followed by a non-linear activation. This is the "inference" phase — the network makes a prediction.
 
-```
+**Background & Motivation**
+
+Every neural network computation follows the same fundamental pattern: take an input, transform it through a series of layers, and produce an output. Forward propagation is the name for this input-to-output computation. It is the operation you perform every time you use a trained model — feeding in an image and getting a classification, feeding in text and getting a translation.
+
+During training, forward propagation serves an additional purpose: it computes the prediction that will be compared to the true label using the loss function. The intermediate values computed during the forward pass (the pre-activation z and post-activation a at each layer) must be stored because they are needed during the backward pass to compute gradients.
+
+**Key Ideas**
+
+Each layer performs two distinct operations. The linear transformation (z = W·x + b) rotates, scales, and shifts the data in a high-dimensional space. The activation function (a = activation(z)) applies a non-linear distortion. Together, these two operations allow each layer to learn increasingly abstract representations of the input.
+
+The forward pass through a network with L layers consists of L sequential linear-activation pairs. The input x enters Layer 1, which produces a¹. This becomes the input to Layer 2, which produces a², and so on until the final layer produces the prediction ŷ. Each intermediate representation aˡ captures a different level of abstraction — early layers capture low-level features, later layers capture high-level concepts.
+
+The bias term in each layer serves a subtle but important role. Without bias, a neuron with all-zero inputs would always output zero regardless of its weights. The bias allows the neuron to shift its activation threshold — it's like having an intercept term in linear regression. In practice, biases are much fewer in number than weights (one per neuron rather than one per connection) and have a smaller impact on model capacity, but they are essential for proper learning.
+
+Softmax, used in the final layer for classification, converts raw scores (logits) into a probability distribution. It exponentiates each score and normalizes by the sum, ensuring all outputs are positive and sum to 1. The "max" in softmax comes from the fact that the largest logit receives the largest probability, but all classes receive non-zero probability — hence "soft" rather than "hard" max.
+
+**Practical Implications**
+
+The forward pass is computationally the most expensive part of both training and inference. For large models, it involves billions of multiply-add operations. This is why GPU acceleration is so important — matrix multiplications (the core of forward propagation) are massively parallelizable on GPUs. The memory required to store intermediate activations for the backward pass is often the bottleneck during training, which is why techniques like gradient checkpointing (recomputing activations during the backward pass instead of storing them) are used for very large models.`
 For each layer:
 
   z = W · x + b          (linear transformation)
@@ -297,9 +331,27 @@ After a lost football match, the coach assigns blame backward — the striker mi
 
 ### 📖 Concept Deep-Dive
 
-Backpropagation computes the gradient of the loss with respect to every weight in the network, using the chain rule of calculus. It's the algorithm that makes training deep networks possible.
+Backpropagation computes the gradient of the loss with respect to every weight in the network, using the chain rule of calculus. It is the algorithm that makes training deep networks possible, and it is arguably the most important algorithm in all of deep learning.
 
-```
+**Background & Motivation**
+
+After the forward pass produces a prediction and the loss function measures how wrong it is, the network needs to know how to improve. Which weights should change, and by how much? Computing the gradient of the loss with respect to each weight answers this question — the gradient tells us the direction and magnitude of the steepest increase in loss, so subtracting it (with an appropriate learning rate) reduces the loss.
+
+The naive approach — perturbing each weight individually and measuring the change in loss — would require one forward pass per weight. For a network with millions of weights, this is computationally infeasible. Backpropagation solves this by computing all gradients in a single backward pass, reusing intermediate computations through the chain rule. This reduces the cost from O(n × forward_pass) to O(forward_pass) — a monumental efficiency gain.
+
+**Key Ideas**
+
+Backpropagation is an application of reverse-mode automatic differentiation. During the forward pass, the network builds a computational graph — a record of all operations performed and their intermediate results. During the backward pass, this graph is traversed in reverse, computing gradients layer by layer from output to input.
+
+The chain rule is the mathematical foundation. If the loss depends on layer 3's output, which depends on layer 2's output, which depends on layer 1's weights, then the gradient of the loss with respect to layer 1's weights is the product of the gradients along that chain. Backpropagation computes these gradients efficiently by working backward: first compute the gradient at the output, then use it to compute the gradient at the penultimate layer, and so on.
+
+A crucial insight is that each layer's gradient depends only on the gradient from the layer in front of it — not on gradients from all subsequent layers independently. This means intermediate gradients can be computed once and reused, which is why backpropagation is efficient. The computational graph also stores all intermediate values (z, a for each layer) during the forward pass, making them available during the backward pass.
+
+**Practical Implications**
+
+In modern frameworks (PyTorch, TensorFlow), you never implement backpropagation manually. You define the forward pass, and the framework's automatic differentiation engine (autograd) builds the computational graph and computes gradients automatically when you call loss.backward(). This eliminates the most common source of bugs in neural network training — incorrect gradient computation.
+
+However, understanding backpropagation remains essential for debugging training issues. Vanishing gradients (early layers stop learning) and exploding gradients (weights diverge to infinity) are direct consequences of how gradients flow through the chain rule. Understanding backprop allows you to diagnose these problems and choose appropriate solutions (different activations, skip connections, gradient clipping, batch normalization).`
 Forward pass: compute predictions and loss
 Backward pass: compute how much each weight contributed to the loss
 
@@ -414,9 +466,27 @@ Gradient descent is a hiker. SGD is a hiker who takes random shortcuts. Momentum
 
 ### 📖 Concept Deep-Dive
 
-Optimizers define HOW weights are updated using the gradients computed by backpropagation.
+Optimizers define HOW weights are updated using the gradients computed by backpropagation. The gradient tells you the direction of steepest increase; the optimizer decides the actual step — its size, direction adjustments, and adaptation strategy. The choice of optimizer can mean the difference between a model that converges in hours and one that takes days, or one that generalizes well versus one that doesn't.
 
-```
+**Background & Motivation**
+
+Vanilla gradient descent (w = w - lr × gradient) is simple but has well-known limitations. It oscillates in narrow valleys of the loss landscape (taking zig-zag steps along steep walls), struggles with saddle points (where the gradient is near-zero but it's not a minimum), and uses the same learning rate for all parameters regardless of their gradient characteristics. These limitations motivated decades of research into improved optimizers.
+
+The key insight behind most modern optimizers is that the *history* of gradients contains valuable information. The direction of recent gradients tells you whether you're consistently moving downhill (accelerate) or oscillating (dampen). The magnitude of recent gradients tells you whether a parameter's loss surface is steep (take smaller steps) or flat (take larger steps).
+
+**Key Ideas**
+
+Momentum addresses the oscillation problem by accumulating a velocity vector — a running average of past gradients. If recent gradients consistently point in the same direction, the velocity builds up and the optimizer accelerates (like a ball rolling downhill gaining speed). If gradients point in different directions (oscillation), they cancel out in the velocity, smoothing the trajectory. This dramatically speeds up convergence, especially in narrow valleys where vanilla SGD zig-zags.
+
+RMSProp (Root Mean Square Propagation) adapts the learning rate per parameter based on the magnitude of recent gradients. Parameters with large, consistent gradients get smaller steps (to avoid overshooting), while parameters with small or sparse gradients get larger steps (to ensure they still learn). This per-parameter adaptation is crucial for problems where different parameters have vastly different gradient scales.
+
+Adam (Adaptive Moment Estimation) combines both ideas — momentum (first moment) and per-parameter adaptive learning rates (second moment). It maintains two running averages per parameter: the mean of gradients (like momentum) and the mean of squared gradients (like RMSProp). The adaptive update normalizes the gradient by the square root of the second moment, giving each parameter its own effective learning rate. Adam also includes bias correction to account for the initialization of running averages to zero.
+
+AdamW is a critical refinement. It was discovered that Adam's implementation of L2 regularization is subtly wrong — the regularization term gets divided by the adaptive learning rate, which means parameters with large gradients receive less regularization. AdamW fixes this by decoupling weight decay from the gradient update, applying it directly to the weights. This seemingly small change significantly improves generalization, especially for Transformer models.
+
+**Practical Implications**
+
+Adam is the default choice for most deep learning tasks — it works well out of the box with lr=0.001, β₁=0.9, β₂=0.999. However, SGD with momentum (lr=0.1, momentum=0.9) often achieves better generalization for image classification with well-established architectures (ResNet, VGG). For Transformer training, AdamW is the standard. The practical recommendation: start with Adam for rapid prototyping, then consider SGD+momentum or AdamW if you need to squeeze out the last bit of performance.`
 SGD:
   w ← w - lr × gradient
   (Simple, noisy, can escape local minima)
@@ -550,8 +620,29 @@ Memorizing vs. understanding. A student who memorizes past exam questions fails 
 
 ### 📖 Concept Deep-Dive
 
-```
-Underfitting:              Good Fit:               Overfitting:
+Overfitting is the central challenge of machine learning — the gap between training performance and real-world performance. Regularization is the collection of techniques that prevent a model from memorizing training data and push it toward genuine learning of underlying patterns.
+
+**Background & Motivation**
+
+A model with millions of parameters has enough capacity to memorize every training example — including noise, outliers, and coincidental patterns that don't appear in the real world. This is analogous to a student who memorizes past exam answers word-for-word but cannot answer slightly rephrased questions. The student's practice test scores (training accuracy) are perfect, but their real exam score (test accuracy) is poor.
+
+In classical statistics, the bias-variance tradeoff predicts that more complex models will overfit. Yet modern deep learning routinely uses models with billions of parameters — far more than the number of training examples — and they generalize well. Understanding why overparameterized models generalize is an active area of research. What we know empirically is that regularization techniques, both explicit and implicit, are essential for bridging the gap between training and test performance.
+
+**Key Ideas**
+
+L2 regularization adds a penalty proportional to the square of every weight to the loss function. This gently pushes all weights toward zero, preventing any single weight from growing too large. The intuition: large weights make the model sensitive to small input changes, which is a hallmark of overfitting. L2 produces smooth weight distributions where all features contribute modestly. In many optimization frameworks, L2 regularization is implemented as "weight decay" — directly subtracting a fraction of the weights during each update.
+
+L1 regularization adds a penalty proportional to the absolute value of weights. Unlike L2, L1 tends to drive weights to exactly zero, creating sparse models where many features are completely ignored. This is useful when you suspect many input features are irrelevant — L1 performs automatic feature selection. The geometric intuition: L1's penalty surface has sharp corners at the axes, which the optimization tends to hit, while L2's penalty surface is smooth and round.
+
+Dropout takes a completely different approach. During each training step, each neuron is independently set to zero with probability p (typically 0.2–0.5). This forces the network to learn redundant representations — no single neuron can be relied upon because it might be dropped at any time. At inference time, all neurons are active, but weights are scaled by (1-p) to compensate. The remarkable result: training with dropout approximately trains and averages an exponential number of different sub-networks, providing ensemble-level regularization at a fraction of the cost.
+
+Batch normalization normalizes the inputs to each layer (zero mean, unit variance) during training. While primarily designed to stabilize and accelerate training, it has a secondary regularization effect: the mean and variance are computed per mini-batch, and the noise between batches acts as implicit regularization. This is why models with batch normalization often need less dropout.
+
+Early stopping monitors validation loss during training and stops when it begins to increase, even though training loss is still decreasing. It's one of the simplest and most effective regularization techniques — no modification to the model or loss function is required.
+
+**Practical Implications**
+
+Modern deep learning practice combines multiple regularization techniques: weight decay (L2) is almost universal, dropout is common in fully connected layers, batch normalization is standard in convolutional networks, and early stopping is used in nearly every training run. Data augmentation (creating transformed copies of training data) is another powerful regularizer, especially for computer vision. The key is finding the right balance — too little regularization leads to overfitting, too much leads to underfitting.
     ●   ●                      ●   ●                    ●   ●
   ●       ●                  ● ╰───╯ ●                ●  ╭╮  ●
 ─────────────────          ─────────────           ──●──╯  ╰──●──
@@ -670,7 +761,27 @@ Studying for an exam. One epoch = reading the whole textbook once. A batch = one
 
 ### 📖 Concept Deep-Dive
 
-```
+The concepts of batch, epoch, and learning rate scheduling are the mechanical details of how training actually proceeds. They determine how data is fed to the model, how many times the model sees the full dataset, and how the learning rate changes over time. These details may seem mundane, but they often have a larger impact on final model quality than architectural choices.
+
+**Background & Motivation**
+
+When gradient descent was first described, it assumed the entire dataset was available for each weight update (batch gradient descent). This is mathematically pure — the gradient is the true average over all data — but practically infeasible for modern datasets with millions of samples. Computing the gradient over the entire dataset for each update would take minutes to hours per step. The solution is to approximate the true gradient using a small random subset (a mini-batch), enabling thousands of updates per epoch.
+
+This approximation introduces a fundamental tradeoff. Larger batches give more accurate gradient estimates but consume more memory and compute per step. Smaller batches are faster but noisier. Crucially, this noise is not purely detrimental — it acts as implicit regularization, helping the optimizer explore the loss landscape and avoid sharp minima that generalize poorly. This is why batch size affects not just training speed but also model quality.
+
+**Key Ideas**
+
+An epoch is one complete pass through the entire training dataset. An iteration (step) is one weight update using a single batch. If the dataset has 10,000 samples and batch size is 100, one epoch = 100 iterations. Training for 50 epochs = 5,000 total weight updates. The distinction matters because learning rate schedules and checkpointing operate on steps or epochs, and confusing the two leads to incorrect scheduling.
+
+The learning rate is typically not held constant. Early in training, weights are randomly initialized and far from any good solution — a larger learning rate explores the landscape quickly. Later, the optimizer is near a minimum — a large learning rate would cause it to overshoot and oscillate. Learning rate schedules address this transition.
+
+Step decay multiplies the learning rate by a factor (e.g., 0.1) every N epochs, creating a staircase pattern. Simple and effective, but the abrupt drops can cause temporary training instability. Cosine decay follows a cosine curve from initial to minimum learning rate, providing a smooth, gradual decrease. It is empirically smoother and often produces better final performance.
+
+Warmup is critical for Transformer models. At the start, weights are random and gradient estimates are unreliable. A large learning rate causes instability. Warmup linearly increases the learning rate from near-zero to the target value over the first few thousand steps, giving the model time to find a stable region. The standard Transformer schedule: linear warmup + cosine decay.
+
+**Practical Implications**
+
+The learning rate finder (Leslie Smith, 2015) is a practical technique: start with a tiny learning rate and exponentially increase it while tracking loss. The optimal learning rate is where the loss decreases fastest. This one experiment can save hours of hyperparameter tuning. The linear scaling rule (Goyal et al., 2017) states: if you multiply batch size by k, multiply learning rate by k. This keeps the gradient noise scale consistent and enables scaling to large batch training.`
 Dataset size: 10,000 samples
 Batch size: 100
 

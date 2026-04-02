@@ -41,6 +41,14 @@ In social networks, you are influenced by your friends, who are influenced by th
 
 ### 📖 Concept Deep-Dive
 
+Most deep learning architectures — CNNs, RNNs, Transformers — assume data lies on a regular grid (images) or a sequence (text). But many real-world datasets are inherently relational: molecules are atoms connected by bonds, social networks are users connected by friendships, the web is pages connected by hyperlinks, and knowledge graphs are entities connected by relations. These structures are graphs, and they cannot be flattened into a grid or sequence without losing critical structural information. Graph Neural Networks were developed to handle this class of data directly, operating on the graph topology itself rather than forcing it into an incompatible format.
+
+The core mechanism of GNNs is message passing — an iterative process where each node aggregates information from its neighbors, updates its own representation, and repeats. In the first layer, each node only knows about itself and its immediate neighbors. After two layers, each node has indirect access to its neighbors' neighbors (a 2-hop neighborhood). After L layers, each node's representation encodes information about all nodes within L hops. This is analogous to how a convolutional filter in a CNN aggregates information from a local spatial neighborhood — except on a graph, the "neighborhood" is defined by edges, which can be irregular, varying in size from node to node. The UPDATE and AGGREGATE functions define the specific GNN variant: GCN uses normalized averaging, GAT uses learned attention weights, and GraphSAGE uses sampled aggregation.
+
+Graph Neural Networks face a unique challenge that CNNs do not: over-smoothing. As you stack more layers, each node aggregates information from an exponentially growing neighborhood. By the time you reach L = diameter of the graph, every node has a representation influenced by every other node — all representations converge to nearly identical vectors, and the model loses all discriminative power. This is fundamentally different from CNNs, where deeper networks generally improve performance. In GNNs, 2–4 layers is usually optimal, and going deeper requires special techniques like skip connections, normalization, or residual connections to mitigate over-smoothing.
+
+GNNs also enable two fundamentally different types of tasks. Node-level tasks predict a property of each individual node — for example, classifying users in a social network or predicting the function of an atom in a molecule. Graph-level tasks predict a property of the entire graph — for example, predicting whether a molecule is toxic or whether a protein will bind to a drug. Graph-level tasks require a readout or pooling operation that aggregates all node representations into a single graph-level vector. The choice of aggregation (sum, mean, max, or attention-based) affects which properties the model can distinguish.
+
 ```
 Graph: G = (Nodes V, Edges E)
 
@@ -163,6 +171,14 @@ Take an image. Cut it into equal-sized puzzle pieces. Treat each piece as a "wor
 
 ### 📖 Concept Deep-Dive
 
+Vision Transformers, introduced by Dosovitskiy et al. (2020), challenged the long-standing assumption that convolutional neural networks are inherently necessary for image understanding. The central question was: if Transformers can dominate NLP by modeling global relationships between tokens, can the same architecture work for images if we simply redefine what a "token" is? ViT answers this by splitting an image into fixed-size patches (e.g., 16×16 pixels), flattening each patch into a vector, projecting it through a linear layer to create a "patch embedding," and then feeding the sequence of patch embeddings into a standard Transformer encoder — exactly the same architecture used for text.
+
+The patch embedding step is conceptually identical to word embeddings in NLP. Each 16×16 patch contains 16×16×3 = 768 pixel values (for RGB), which are flattened and projected into a d-dimensional embedding space. A 224×224 image produces (224/16)² = 196 patch tokens. A special learnable [CLS] token is prepended to the sequence (borrowed from BERT), and its final hidden state after the Transformer encoder serves as the global image representation for classification. Positional embeddings are added to each token to encode spatial location, since the self-attention mechanism is permutation-invariant — without them, the model cannot distinguish a patch in the top-left corner from one in the bottom-right.
+
+The most important architectural difference from CNNs is the absence of inductive bias for locality. CNNs have locality built into their convolutional filters — a 3×3 kernel can only see its 3×3 neighborhood. ViT has no such constraint: self-attention in the very first layer computes pairwise relationships between all 196 patches simultaneously. This means ViT can capture long-range dependencies from the start, but it also means the model must learn the concept of spatial locality from data rather than having it hardwired. This is why ViT underperforms CNNs on small datasets (like ImageNet-1k) — without sufficient data, the model cannot learn these spatial relationships from scratch. But at massive scale (JFT-300M with 300M images), ViT surpasses CNNs because its lack of inductive bias becomes an advantage: it is more flexible and can learn whatever spatial relationships the data demands.
+
+This data hunger motivated several follow-up works. DeiT (Data-efficient Image Transformer) showed that ViT can match its large-scale performance on ImageNet-1k by using strong data augmentation (RandAugment, Mixup, CutMix) and knowledge distillation from a CNN teacher via a distillation token. Swin Transformers reintroduced locality by computing self-attention within local windows and shifting those windows across layers, reducing complexity from O(n²) to O(n) while building hierarchical feature maps like a CNN. These innovations made Transformer-based vision models practical at all data scales.
+
 ```
 Image: 224×224 pixels    Patch size: 16×16
 
@@ -277,6 +293,14 @@ Zoom out from the photo to understand context (encoder). Then zoom back in with 
 
 ### 📖 Concept Deep-Dive
 
+U-Net, originally designed for biomedical image segmentation (Ronneberger et al., 2015), solved a fundamental tension in pixel-level prediction tasks: how do you simultaneously capture high-level semantic context ("what is this object?") and low-level spatial detail ("where exactly are its boundaries?")? Standard encoder-decoder networks like autoencoders compress information through a bottleneck, which destroys fine spatial details — the decoder receives a heavily abstracted representation and produces blurry, imprecise outputs. U-Net's breakthrough innovation is the skip connection, which copies feature maps from each encoder layer directly to the corresponding decoder layer, giving the decoder access to both the abstract semantics from the bottleneck and the raw spatial details from the encoder.
+
+The architecture is named for its distinctive U shape when drawn. The left half (encoder) progressively downsamples the input through pooling or strided convolutions, doubling the number of feature channels at each level. This captures increasingly abstract, semantic information at decreasing spatial resolution. The bottleneck sits at the bottom with the smallest spatial size and the highest channel count. The right half (decoder) mirrors the encoder, upsampling and halving channels at each level. The critical addition is that at each decoder level, the upsampled features are concatenated with the corresponding encoder features via skip connections. This gives the decoder access to feature maps at the same spatial resolution but from two different levels of abstraction — the encoder's low-level features (edges, textures) and the decoder's high-level features (object identity, semantic class).
+
+Without skip connections, the decoder would have to hallucinate fine spatial details from the bottleneck alone, resulting in outputs that are semantically correct but spatially imprecise — correct class assignments but blurry, blob-like boundaries. With skip connections, the decoder can use the encoder's detailed spatial information to produce sharp, pixel-accurate predictions. This is why skip connections are not optional — they are the defining feature of U-Net and the primary reason it outperforms simple encoder-decoder architectures for segmentation tasks.
+
+U-Net's influence extends far beyond medical imaging. The same encoder-decoder-with-skip-connections architecture serves as the backbone for virtually all modern diffusion models. In diffusion, the UNet takes a noisy image and a timestep as input and predicts the noise at each pixel. The encoder captures what kind of image this is (global context), while skip connections preserve where exactly the noise is located (spatial precision). Cross-attention layers inserted at intermediate levels enable text conditioning, allowing the UNet to guide denoising according to a text prompt. This connection between U-Net and diffusion models is one of the most consequential architectural choices in modern generative AI.
+
 ```
 U-Net Architecture (named for its U shape):
 
@@ -289,7 +313,7 @@ U-Net Architecture (named for its U shape):
   │       │  → 512    ─────────────┐        │      │        │
   └───────┘       ↓               │        │      │        │
                Bottleneck         │        │      │        │
-  ┌───────┐       ↑               │        │      │        │
+  ┌───────┘       ↑               │        │      │        │
   │Decoder│  ← 512 + 512   ───────┘        │      │        │
   │(up)   │  ← 256 + 256           ────────┘      │        │
   │       │  ← 128 + 128                  ─────────┘        │
@@ -402,6 +426,14 @@ print("U-Net: Encoder (down) → Bottleneck → Decoder (up) + Skip Connections"
 Training a dog with rewards and punishments. The dog (agent) tries actions, gets a treat (reward) or a scolding (penalty), and gradually learns which actions lead to the most treats. No one tells it the rules — it figures them out.
 
 ### 📖 Concept Deep-Dive
+
+Reinforcement Learning represents a fundamentally different learning paradigm from supervised and unsupervised learning. In supervised learning, the model is given correct answers (labels) and learns to map inputs to those answers. In RL, there are no correct answers — instead, an agent interacts with an environment, takes actions, and receives scalar reward signals that indicate how good those actions were, often with significant delay. The agent must figure out, through trial and error, which sequences of actions lead to the highest long-term cumulative reward. This is the only learning paradigm where the training signal (reward) does not directly tell the learner what to do — it only says how good or bad the outcome was.
+
+The formal framework defines an agent that observes a state sₜ from the environment, selects an action aₜ according to its policy π(a|s), receives a reward rₜ, and transitions to a new state sₜ₊₁. The policy — the mapping from states to actions — is what the agent learns. The goal is to find a policy that maximizes the expected cumulative discounted reward: r₀ + γr₁ + γ²r₂ + ... , where γ ∈ (0, 1) is a discount factor that prioritizes immediate rewards over distant ones. The challenge is that actions have long-term consequences — a good move in chess might not yield a reward (capturing a piece) until many moves later, and the agent must learn to credit earlier actions for later outcomes (the credit assignment problem).
+
+Deep Q-Networks (DQN), introduced by DeepMind in 2013, were the breakthrough that made deep RL practical. Before DQN, RL was limited to small, tabular state spaces where Q-values could be stored in a lookup table. DQN replaced the table with a deep neural network that takes the raw game state (e.g., pixel screen) as input and outputs Q-values for each possible action. Two key innovations made this work: experience replay (storing transitions in a buffer and sampling random mini-batches to break correlations between consecutive frames) and a target network (a slowly-updated copy of the Q-network that provides stable training targets). The loss function is derived from the Bellman equation: Q(s, a) should equal r + γ · max_a' Q(s', a'), and the network is trained to minimize the difference between its prediction and this target.
+
+Beyond value-based methods like DQN, policy gradient methods like PPO (Proximal Policy Optimization) directly learn the policy π(a|s) without computing Q-values. Instead of choosing the action with the highest Q-value, the policy outputs a probability distribution over actions, and actions that led to high reward are reinforced (their probability is increased). PPO adds a clipping mechanism to prevent large policy updates that could destabilize training, making it robust and easy to tune. This combination of stability and simplicity has made PPO the default algorithm for RLHF (Reinforcement Learning from Human Feedback) — the technique used to align large language models like ChatGPT with human preferences. In RLHF, the "environment" is the language model itself, the "action" is generating text, and the "reward" comes from a learned reward model trained on human preference data.
 
 ```
 Reinforcement Learning Framework:
